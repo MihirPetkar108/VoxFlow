@@ -1,0 +1,25 @@
+syntax = "proto3";
+
+package voxflow.media;
+
+service CallOrchestrator {
+  rpc StreamAudio(stream MediaFrame)
+    returns (stream MediaFrame);
+}
+
+enum EventType {
+  EVENT_UNSPECIFIED = 0;
+  START = 1;
+  AUDIO = 2;
+  STOP = 3;
+  CLEAR = 4;
+}
+
+message MediaFrame {
+  string call_sid = 1;
+  string stream_sid = 2;
+  EventType event = 3;
+  bytes audio = 4;
+  uint64 sequence_number = 5;
+  uint64 timestamp_ms = 6;
+}
