@@ -17,11 +17,12 @@ export async function initiateCallService(phoneNumber: string) {
 
   // The restricted trial API accepts Twilio's sample instruction URLs.
   // Enable inline instructions only after upgrading the account.
-  const instructions = process.env.TWILIO_VOICE_MODE === "custom"
-    ? { twiml: twiml.toString() }
-    : {
-        url: "https://webhooks.twilio.com/v1/Voice/Template/voice_text_to_speech",
-      };
+  const instructions =
+    process.env.TWILIO_VOICE_MODE === "custom"
+      ? { twiml: twiml.toString() }
+      : {
+          url: "https://webhooks.twilio.com/v1/Voice/Template/voice_text_to_speech",
+        };
 
   const call = await twilioClient.calls.create({
     to: phoneNumber,
