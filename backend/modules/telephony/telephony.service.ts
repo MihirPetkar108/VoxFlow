@@ -1,0 +1,41 @@
+import { twilioClient } from "../../config/twilio.ts";
+import twilio from "twilio";
+
+export async function initiateCallService(phoneNumber: string) {
+  const from = process.env.TWILIO_PHONE_NUMBER;
+  if (!from) {
+    throw new Error("TWILIO_PHONE_NUMBER is not configured.");
+  }
+
+  const twiml = new twilio.twiml.VoiceResponse();
+
+  twiml.say(
+    "Hello! Welcome to VoxFlow. Your phone number has been successfully verified. Our AI voice assistant will be available shortly. Thank you for trying VoxFlow.",
+  );
+
+  twiml.hangup();
+
+  // The restricted trial API accepts Twilio's sample instruction URLs.
+  // Enable inline instructions only after upgrading the account.
+  const instructions = process.env.TWILIO_VOICE_MODE === "custom"
+    ? { twiml: twiml.toString() }
+    : {
+        url: "https://webhooks.twilio.com/v1/Voice/Template/voice_text_to_speech",
+      };
+
+  const call = await twilioClient.calls.create({
+    to: phoneNumber,
+    from,
+    ...instructions,
+  });
+
+  console.log("Call initiated:", {
+    callSid: call.sid,
+    status: call.status,
+  });
+
+  return {
+    callSid: call.sid,
+    status: call.status,
+  };
+}

@@ -76,11 +76,22 @@ export const verifyOTP = async (req: Request, res: Response) => {
       });
     }
 
-    return res.status(200).json({
-      success: true,
-      verified: true,
-      message: "OTP verified.",
-    });
+    try {
+      const call = await initiateCallService(phoneNumber);
+
+      return res.status(200).json({
+        success: true,
+        verified: true,
+        message: "Phone Number verified. Your call has been requested.",
+        call,
+      });
+    } catch (callError) {
+      console.error("Error initiating call:", callError);
+      return res.status(500).json({
+        success: false,
+        message: "OTP verified, but failed to initiate call.",
+      });
+    }
   } catch (error) {
     const twilioError = error as {
       status?: number;
