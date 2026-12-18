@@ -1,0 +1,19 @@
+{
+  "name": "media-gateway",
+  "version": "1.0.0",
+  "description": "",
+  "main": "index.js",
+  "scripts": {
+    "dev": "nodemon src/index.ts"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "type": "module",
+  "dependencies": {
+    "@types/ws": "^8.18.2",
+    "dotenv": "^18.0.10",
+    "nodemon": "^3.1.14",
+    "ws": "^8.23.3"
+  }
+}
