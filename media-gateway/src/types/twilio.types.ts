@@ -74,6 +74,7 @@ export type TwilioIncomingEvent =
   | StartEvent
   | MediaEvent
   | MarkEvent
+  | DtmfEvent
   | StopEvent;
 
 export type TwilioOutgoingEvent =
