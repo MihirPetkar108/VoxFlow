@@ -47,6 +47,17 @@ export interface MarkEvent {
   };
 }
 
+export interface DtmfEvent {
+  event: "dtmf";
+  sequenceNumber: string;
+  streamSid: string;
+
+  dtmf: {
+    track: string;
+    digit: string;
+  };
+}
+
 export interface StopEvent {
   event: "stop";
   sequenceNumber: string;
