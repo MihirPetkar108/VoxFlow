@@ -1,3 +1,4 @@
+import asyncio
 import logging
 
 from config import (
@@ -6,7 +7,12 @@ from config import (
     TRANSCRIPTION_INTERVAL,
 )
 
-from inference.model import WhisperModel
+from inference.scheduler import InferenceScheduler
+
+from inference.request import (
+    InferenceResponse,
+    InferencePriority,
+)
 
 from .buffer import AudioBuffer
 from .agreement import LocalAgreement
@@ -21,10 +27,10 @@ class StreamingSession:
     def __init__(
         self,
         session_id: str,
-        model: WhisperModel,
+        scheduler: InferenceScheduler,
     ):
         self.session_id = session_id
-        self.model = model
+        self.scheduler = scheduler
 
         self.buffer = AudioBuffer()
         self.state = TranscriptState()
@@ -42,6 +48,9 @@ class StreamingSession:
             TRANSCRIPTION_INTERVAL * INPUT_SAMPLE_RATE
         )
 
+        self._inference_lock = asyncio.Lock()
+
+        self._finalizing = False
         self._finalized = False
 
         logger.info(
@@ -65,15 +74,25 @@ class StreamingSession:
     def is_finalized(self) -> bool:
         return self._finalized
 
+    @property
+    def is_finalizing(self) -> bool:
+        return self._finalizing
+
+    @property
+    def is_processing(self) -> bool:
+        return self._inference_lock.locked()
+
     def append_audio(self, audio: bytes) -> None:
-        if self._finalized:
+
+        if self._finalizing or self._finalized:
             raise RuntimeError(
-                "Cannot append audio to a finalized session"
+                "Cannot append audio to a closing session"
             )
 
         self.buffer.append(audio)
 
         if self.buffer.is_over_limit:
+
             logger.warning(
                 "Audio buffer exceeded limit:\n"
                 "    session_id: %s\n"
@@ -83,7 +102,11 @@ class StreamingSession:
             )
 
     def should_transcribe(self) -> bool:
-        if self._finalized:
+
+        if self._finalizing or self._finalized:
+            return False
+
+        if self.is_processing:
             return False
 
         if self.buffer.sample_count < self._min_audio_samples:
@@ -96,39 +119,35 @@ class StreamingSession:
 
         return new_samples >= self._interval_samples
 
-    def transcribe(self) -> list[Word]:
-        if not self.should_transcribe():
-            return []
+    def _apply_response(
+        self,
+        response: InferenceResponse,
+        final: bool = False,
+    ) -> list[Word]:
 
-        snapshot = self.buffer.snapshot()
-
-        logger.debug(
-            "\nStarting streaming inference:\n"
-            "    session_id: %s\n"
-            "    buffer_offset: %.3f seconds\n"
-            "    audio_duration: %.3f seconds\n"
-            "    buffer_end: %.3f seconds",
-            self.session_id,
-            snapshot.offset,
-            snapshot.duration,
-            snapshot.end_time,
-        )
-
-        result = self.model.transcribe(
-            audio=snapshot.audio,
-            buffer_offset=snapshot.offset,
-        )
+        snapshot = response.snapshot
+        result = response.transcription
 
         new_words = self.deduplicator.remove_committed(
             self.state,
             result.words,
         )
 
-        newly_committed = self.agreement.update(
-            self.state,
-            new_words,
-            audio_end=snapshot.end_time,
-        )
+        if final:
+
+            self.state.uncommitted_words = new_words
+
+            newly_committed = self.agreement.finalize(
+                self.state
+            )
+
+        else:
+
+            newly_committed = self.agreement.update(
+                self.state,
+                new_words,
+                audio_end=snapshot.end_time,
+            )
 
         self._last_inference_end_sample = (
             snapshot.end_sample
@@ -140,13 +159,17 @@ class StreamingSession:
 
         logger.debug(
             "Streaming inference completed:\n"
+            "    session_id: %s\n"
             "    inference_latency: %.2f ms\n"
+            "    processed_audio_end: %.3f seconds\n"
             "    newly_committed_words: %s\n"
             "    total_committed_words: %s\n"
             "    uncommitted_words: %s\n"
             "    trimmed_audio: %.3f seconds\n"
             "    remaining_audio: %.3f seconds",
+            self.session_id,
             result.inference_time_ms,
+            snapshot.end_time,
             len(newly_committed),
             len(self.state.committed_words),
             len(self.state.uncommitted_words),
@@ -156,51 +179,84 @@ class StreamingSession:
 
         return newly_committed
 
-    def finalize(self) -> str:
+    async def transcribe(self) -> list[Word]:
+
+        if not self.should_transcribe():
+            return []
+
+        async with self._inference_lock:
+
+            if self._finalizing or self._finalized:
+                return []
+
+            logger.debug(
+                "\nRequesting streaming inference:\n"
+                "    session_id: %s\n"
+                "    buffer_duration: %.3f seconds",
+                self.session_id,
+                self.buffer.duration,
+            )
+
+            response = await self.scheduler.transcribe_latest(
+                session_id=self.session_id,
+                snapshot_provider=self.buffer.snapshot,
+                priority=InferencePriority.INCREMENTAL,
+            )
+
+            return self._apply_response(response)
+
+    async def finalize(self) -> str:
+
         if self._finalized:
             return self.full_text
 
-        logger.info(
-            "\nFinalizing session: %s",
-            self.session_id,
-        )
+        self._finalizing = True
 
-        has_new_audio = (
-            self.buffer.end_sample
-            > self._last_inference_end_sample
-        )
+        async with self._inference_lock:
 
-        if not self.buffer.is_empty and has_new_audio:
-            snapshot = self.buffer.snapshot()
+            if self._finalized:
+                return self.full_text
 
-            result = self.model.transcribe(
-                audio=snapshot.audio,
-                buffer_offset=snapshot.offset,
+            logger.info(
+                "\nFinalizing session: %s",
+                self.session_id,
             )
 
-            new_words = self.deduplicator.remove_committed(
-                self.state,
-                result.words,
+            has_new_audio = (
+                self.buffer.end_sample
+                > self._last_inference_end_sample
             )
 
-            self.state.uncommitted_words = new_words
+            if not self.buffer.is_empty and has_new_audio:
 
-            self._last_inference_end_sample = (
-                snapshot.end_sample
+                response = await self.scheduler.transcribe_latest(
+                    session_id=self.session_id,
+                    snapshot_provider=self.buffer.snapshot,
+                    priority=InferencePriority.FINAL,
+                )
+
+                self._apply_response(
+                    response,
+                    final=True,
+                )
+
+            else:
+
+                self.agreement.finalize(
+                    self.state
+                )
+
+            self._finalized = True
+            self._finalizing = False
+
+            self.buffer.reset()
+
+            logger.info(
+                "Session finalized:\n"
+                "    session_id: %s\n"
+                "    total_words: %s",
+                self.session_id,
+                len(self.state.committed_words),
             )
 
-        self.agreement.finalize(self.state)
-
-        self._finalized = True
-
-        self.buffer.reset()
-
-        logger.info(
-            "Session finalized:\n"
-            "    session_id: %s\n"
-            "    total_words: %s",
-            self.session_id,
-            len(self.state.committed_words),
-        )
-
-        return self.full_text
+            return self.full_text
