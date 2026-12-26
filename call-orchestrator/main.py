@@ -7,20 +7,27 @@ logging.basicConfig(
 
 logger = logging.getLogger(__name__)
 
+
 import asyncio
 import sys
+
 from pathlib import Path
 
 import grpc
 
-# Make generated protobuf modules importable.
+
 sys.path.insert(
     0,
-    str(Path(__file__).resolve().parent / "generated")
+    str(
+        Path(__file__).resolve().parent
+        / "generated"
+    ),
 )
+
 
 import media_pb2_grpc
 
+from clients.stt.client import STTClient
 from services.media_service import CallOrchestratorService
 
 
@@ -29,27 +36,61 @@ PORT = 50051
 
 
 async def main():
+
+    stt_client = STTClient()
+
     server = grpc.aio.server()
 
-    media_pb2_grpc.add_CallOrchestratorServicer_to_server(
-        CallOrchestratorService(),
-        server
-    )
-
-    server.add_insecure_port(f"{HOST}:{PORT}")
-
-    await server.start()
-
-    logger.info(f"Call Orchestrator running on {HOST}:{PORT}")
-
     try:
+
+        await stt_client.connect()
+
+        media_pb2_grpc.add_CallOrchestratorServicer_to_server(
+            CallOrchestratorService(
+                stt_client=stt_client,
+            ),
+            server,
+        )
+
+        bound_port = server.add_insecure_port(
+            f"{HOST}:{PORT}"
+        )
+
+        if bound_port == 0:
+
+            raise RuntimeError(
+                f"Failed to bind to {HOST}:{PORT}"
+            )
+
+        await server.start()
+
+        logger.info(
+            "Call Orchestrator running on %s:%s",
+            HOST,
+            PORT,
+        )
+
         await server.wait_for_termination()
+
     finally:
-        await server.stop(grace=5)
+
+        try:
+
+            await server.stop(grace=5)
+
+        finally:
+
+            await stt_client.close()
 
 
 if __name__ == "__main__":
+
     try:
+
         asyncio.run(main())
+
     except KeyboardInterrupt:
-        logger.info("\nCall Orchestrator stopped.")
+
+        logger.info(
+            "\nCall Orchestrator stopped."
+        )
