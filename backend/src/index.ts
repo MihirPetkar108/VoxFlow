@@ -1,3 +1,4 @@
+import { logger } from "./utils/logger.ts";
 import "dotenv/config";
 import express from "express";
 import cors from "cors";
@@ -19,5 +20,5 @@ app.get("/", (req, res) => {
 });
 
 app.listen(PORT, () => {
-  console.log(`Server is running on port ${PORT}`);
+  logger.info(`Server is running on port ${PORT}`);
 });

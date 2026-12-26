@@ -1,3 +1,4 @@
+import { logger } from "../../utils/logger.ts";
 import type { Request, Response } from "express";
 import { sendOTPService, verifyOTPService } from "./auth.service.ts";
 import { normalizePhoneNumber } from "../../utils/phone.ts";
@@ -35,7 +36,7 @@ export const sendOTP = async (req: Request, res: Response) => {
       });
     }
 
-    console.error("Error sending OTP:", {
+    logger.error("Error sending OTP:", {
       status: twilioError.status,
       code: twilioError.code,
     });
@@ -86,7 +87,7 @@ export const verifyOTP = async (req: Request, res: Response) => {
         call,
       });
     } catch (callError) {
-      console.error("Error initiating call:", callError);
+      logger.error("Error initiating call:", callError);
       return res.status(500).json({
         success: false,
         message: "OTP verified, but failed to initiate call.",
@@ -114,7 +115,7 @@ export const verifyOTP = async (req: Request, res: Response) => {
       });
     }
 
-    console.error("Error verifying OTP:", {
+    logger.error("Error verifying OTP:", {
       status: twilioError.status,
       code: twilioError.code,
     });

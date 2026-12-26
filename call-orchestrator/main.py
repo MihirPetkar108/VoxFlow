@@ -1,3 +1,12 @@
+import logging
+
+logging.basicConfig(
+    level=logging.INFO,
+    format="%(message)s",
+)
+
+logger = logging.getLogger(__name__)
+
 import asyncio
 import sys
 from pathlib import Path
@@ -31,7 +40,7 @@ async def main():
 
     await server.start()
 
-    print(f"Call Orchestrator running on {HOST}:{PORT}")
+    logger.info(f"Call Orchestrator running on {HOST}:{PORT}")
 
     try:
         await server.wait_for_termination()
@@ -43,4 +52,4 @@ if __name__ == "__main__":
     try:
         asyncio.run(main())
     except KeyboardInterrupt:
-        print("\nCall Orchestrator stopped.")
+        logger.info("\nCall Orchestrator stopped.")

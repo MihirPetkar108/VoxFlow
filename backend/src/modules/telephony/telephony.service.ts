@@ -1,3 +1,4 @@
+import { logger } from "../../utils/logger.ts";
 import { twilioClient } from "../../config/twilio.ts";
 import twilio from "twilio";
 
@@ -30,7 +31,7 @@ export async function initiateCallService(phoneNumber: string) {
     ...instructions,
   });
 
-  console.log("Call initiated:", {
+  logger.info("Call initiated:", {
     callSid: call.sid,
     status: call.status,
   });

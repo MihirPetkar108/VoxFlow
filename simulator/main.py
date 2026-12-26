@@ -1,3 +1,12 @@
+import logging
+
+logging.basicConfig(
+    level=logging.INFO,
+    format="%(message)s",
+)
+
+logger = logging.getLogger(__name__)
+
 import asyncio
 import json
 import base64
@@ -35,7 +44,7 @@ async def main():
 
     def microphone_callback(indata, frames, time, status):
         if status:
-            print("Microphone status:", status)
+            logger.warning('Microphone status: %s', status)
 
         loop.call_soon_threadsafe(
             enqueue_audio,
@@ -43,13 +52,13 @@ async def main():
         )
 
     async with websockets.connect(GATEWAY_URL) as ws:
-        print("Connected to Media Gateway")
+        logger.info("Connected to Media Gateway")
 
         await ws.send(protocol.connected())
         await ws.send(protocol.start())
 
-        print("Call SID:", protocol.call_sid)
-        print("Stream SID:", protocol.stream_sid)
+        logger.info('Call SID: %s', protocol.call_sid)
+        logger.info('Stream SID: %s', protocol.stream_sid)
 
         async def send_audio():
             while True:
@@ -87,9 +96,9 @@ async def main():
             blocksize=CHUNK_SIZE
         ) as output_stream:
 
-            print("Audio streaming started.")
-            print("Speak into your microphone.")
-            print("Press Ctrl+C to stop.")
+            logger.info("Audio streaming started.")
+            logger.info("Speak into your microphone.")
+            logger.info("Press Ctrl+C to stop.")
 
             tasks = [
                 asyncio.create_task(send_audio()),
@@ -124,4 +133,4 @@ if __name__ == "__main__":
     try:
         asyncio.run(main())
     except KeyboardInterrupt:
-        print("\nSimulator stopped.")
+        logger.info("\nSimulator stopped.")

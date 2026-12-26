@@ -1,3 +1,4 @@
+import { logger } from "../utils/logger.ts";
 import { WebSocket } from "ws";
 
 import type {
@@ -17,7 +18,7 @@ export function handleWebSocketConnection(ws: WebSocket) {
   let grpcStream: MediaStream | null = null;
   let stopping = false;
 
-  console.log("New WebSocket connection");
+  logger.info("New WebSocket connection");
 
   ws.on("message", (data) => {
     try {
@@ -27,7 +28,7 @@ export function handleWebSocketConnection(ws: WebSocket) {
 
       switch (message.event) {
         case "connected": {
-          console.log("Protocol connected:", {
+          logger.info("Protocol connected:", {
             protocol: message.protocol,
             version: message.version,
           });
@@ -82,13 +83,13 @@ export function handleWebSocketConnection(ws: WebSocket) {
 
           grpcStream.on("error", (error) => {
             if (!stopping) {
-              console.error("gRPC stream error:", error);
+              logger.error("gRPC stream error:", error);
               ws.close(1011, "Orchestrator error");
             }
           });
 
           grpcStream.on("end", () => {
-            console.log("gRPC stream ended:", {
+            logger.info("gRPC stream ended:", {
               callSid,
               streamSid,
             });
@@ -105,7 +106,7 @@ export function handleWebSocketConnection(ws: WebSocket) {
             sequence_number: message.sequenceNumber,
           });
 
-          console.log("Media session started:", {
+          logger.info("Media session started:", {
             callSid,
             streamSid,
           });
@@ -120,7 +121,7 @@ export function handleWebSocketConnection(ws: WebSocket) {
             !streamSid ||
             message.streamSid !== streamSid
           ) {
-            console.warn("Invalid media session");
+            logger.warn("Invalid media session");
             return;
           }
 
@@ -141,7 +142,7 @@ export function handleWebSocketConnection(ws: WebSocket) {
         }
 
         case "mark": {
-          console.log("Playback acknowledgement:", {
+          logger.info("Playback acknowledgement:", {
             streamSid,
             name: message.mark.name,
           });
@@ -150,7 +151,7 @@ export function handleWebSocketConnection(ws: WebSocket) {
         }
 
         case "dtmf": {
-          console.log("DTMF received:", {
+          logger.info("DTMF received:", {
             streamSid,
             digit: message.dtmf.digit,
           });
@@ -172,7 +173,7 @@ export function handleWebSocketConnection(ws: WebSocket) {
             grpcStream.end();
           }
 
-          console.log("Media session stopped:", {
+          logger.info("Media session stopped:", {
             callSid,
             streamSid,
           });
@@ -183,11 +184,11 @@ export function handleWebSocketConnection(ws: WebSocket) {
         }
 
         default: {
-          console.warn("Unknown WebSocket event");
+          logger.warn("Unknown WebSocket event");
         }
       }
     } catch (error) {
-      console.error("Failed to process message:", error);
+      logger.error("Failed to process message:", error);
       ws.close(1011, "Media processing error");
     }
   });
@@ -198,14 +199,14 @@ export function handleWebSocketConnection(ws: WebSocket) {
       grpcStream.cancel();
     }
 
-    console.log("WebSocket disconnected:", {
+    logger.info("WebSocket disconnected:", {
       callSid,
       streamSid,
     });
   });
 
   ws.on("error", (error) => {
-    console.error("WebSocket error:", error);
+    logger.error("WebSocket error:", error);
 
     if (grpcStream && !stopping) {
       stopping = true;
