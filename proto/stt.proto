@@ -1,0 +1,65 @@
+syntax = "proto3";
+
+package voxflow.stt;
+
+service SpeechToText {
+  rpc StreamTranscription(stream STTRequest)
+    returns (stream STTResponse);
+}
+
+enum STTEventType {
+  STT_EVENT_UNSPECIFIED = 0;
+
+  START_UTTERANCE = 1;
+  AUDIO = 2;
+  END_UTTERANCE = 3;
+  CANCEL_UTTERANCE = 4;
+}
+
+enum TranscriptEventType {
+  TRANSCRIPT_EVENT_UNSPECIFIED = 0;
+
+  UTTERANCE_STARTED = 1;
+  PARTIAL_TRANSCRIPT = 2;
+  FINAL_TRANSCRIPT = 3;
+  UTTERANCE_CANCELLED = 4;
+  TRANSCRIPTION_ERROR = 5;
+}
+
+message STTRequest {
+  string call_sid = 1;
+  string utterance_id = 2;
+
+  STTEventType event = 3;
+
+  bytes audio = 4;
+
+  uint64 sequence_number = 5;
+}
+
+message TranscriptWord {
+  string text = 1;
+
+  double start = 2;
+  double end = 3;
+
+  optional float probability = 4;
+}
+
+message STTResponse {
+  string call_sid = 1;
+  string utterance_id = 2;
+
+  TranscriptEventType event = 3;
+
+  string committed_text = 4;
+  string uncommitted_text = 5;
+  string full_text = 6;
+
+  repeated TranscriptWord newly_committed_words = 7;
+
+  double inference_latency_ms = 8;
+  double audio_duration = 9;
+
+  string error_message = 10;
+}
