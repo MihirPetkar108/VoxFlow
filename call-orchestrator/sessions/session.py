@@ -1,7 +1,12 @@
+import logging
+
 from dataclasses import dataclass, field
 import time
 
 from pipeline.vad.detector import VADDetector, VADEvent
+
+
+logger = logging.getLogger(__name__)
 
 
 @dataclass
@@ -34,11 +39,18 @@ class CallSession:
         self.active = False
         self.vad.reset()
 
-        print("Session closed:", {
-            "call_sid": self.call_sid,
-            "stream_sid": self.stream_sid,
-            "frames_received": self.frames_received,
-            "bytes_received": self.bytes_received,
-            "utterances_detected": self.utterances_detected,
-            "duration": round(time.time() - self.created_at, 2),
-        })
+        logger.info(
+            'Session closed:\n'
+            '    call_sid: %s\n'
+            '    stream_sid: %s\n'
+            '    frames_received: %s\n'
+            '    bytes_received: %s\n'
+            '    utterances_detected: %s\n'
+            '    duration: %s',
+            self.call_sid,
+            self.stream_sid,
+            self.frames_received,
+            self.bytes_received,
+            self.utterances_detected,
+            round(time.time() - self.created_at, 2),
+        )
