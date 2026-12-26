@@ -1,3 +1,5 @@
+import logging
+
 from dataclasses import dataclass, field
 from importlib.resources import files
 
@@ -5,6 +7,9 @@ import numpy as np
 import onnxruntime as ort
 
 from .config import SAMPLE_RATE, WINDOW_SIZE
+
+
+logger = logging.getLogger(__name__)
 
 
 CONTEXT_SIZE = 32 if SAMPLE_RATE == 8000 else 64
@@ -52,7 +57,7 @@ class SileroVADModel:
             providers=["CPUExecutionProvider"],
         )
 
-        print("Silero VAD model loaded")
+        logger.info("Silero VAD model loaded")
 
     def predict(
         self,

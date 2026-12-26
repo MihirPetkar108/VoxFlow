@@ -1,7 +1,8 @@
+import math
+
 from collections import deque
 from dataclasses import dataclass
 from typing import Literal
-import math
 
 import numpy as np
 
@@ -12,36 +13,42 @@ from .config import (
     MIN_SPEECH_DURATION_MS,
     MIN_SILENCE_DURATION_MS,
     SPEECH_PAD_MS,
+    MAX_UTTERANCE_MS,
 )
 
 from .model import vad_model, VADState
 
 
 WINDOW_BYTES = WINDOW_SIZE * 2
-WINDOW_DURATION_MS = WINDOW_SIZE * 1000 / SAMPLE_RATE
+
+WINDOW_DURATION_MS = (
+    WINDOW_SIZE * 1000 / SAMPLE_RATE
+)
 
 PAD_WINDOWS = math.ceil(
     SPEECH_PAD_MS / WINDOW_DURATION_MS
 )
 
-MAX_UTTERANCE_MS = 30_000
+PAD_BYTES = PAD_WINDOWS * WINDOW_BYTES
 
-"""
-audio_buffer -> Reconstructs fixed-size VAD inference windows.
-
-pre_speech_buffer -> Prevents clipping the beginning of words.
-
-utterance_buffer -> Accumulates speech for the STT model.
-"""
 
 @dataclass
 class VADEvent:
-    type: Literal["speech_start", "speech_end", "speech_discarded"]
+
+    type: Literal[
+        "speech_start",
+        "speech_audio",
+        "speech_end",
+        "speech_discarded",
+    ]
+
     audio: bytes | None = None
 
 
 class VADDetector:
+
     def __init__(self):
+
         self.state = VADState()
 
         self.audio_buffer = bytearray()
@@ -50,19 +57,32 @@ class VADDetector:
             maxlen=PAD_WINDOWS
         )
 
-        self.utterance_buffer = bytearray()
+        self.pending_silence = bytearray()
 
         self.speaking = False
 
         self.speech_duration_ms = 0.0
+
         self.silence_duration_ms = 0.0
 
-    def process_audio(self, audio: bytes) -> list[VADEvent]:
+        self.utterance_duration_ms = 0.0
+
+    def process_audio(
+        self,
+        audio: bytes,
+    ) -> list[VADEvent]:
+
+        if len(audio) % 2 != 0:
+            raise ValueError(
+                "Invalid PCM16 audio length"
+            )
+
         self.audio_buffer.extend(audio)
 
         events: list[VADEvent] = []
 
         while len(self.audio_buffer) >= WINDOW_BYTES:
+
             window = bytes(
                 self.audio_buffer[:WINDOW_BYTES]
             )
@@ -70,21 +90,23 @@ class VADDetector:
             del self.audio_buffer[:WINDOW_BYTES]
 
             samples = np.frombuffer(
-                window, dtype="<i2"
+                window,
+                dtype="<i2",
             ).astype(np.float32)
 
             samples /= 32768.0
 
             probability = vad_model.predict(
-                samples, self.state
+                samples,
+                self.state,
             )
 
-            event = self._process_window(
-                window, probability
+            events.extend(
+                self._process_window(
+                    window,
+                    probability,
+                )
             )
-
-            if event is not None:
-                events.append(event)
 
         return events
 
@@ -92,98 +114,170 @@ class VADDetector:
         self,
         window: bytes,
         probability: float,
-    ) -> VADEvent | None:
+    ) -> list[VADEvent]:
 
-        is_speech = probability >= SPEECH_THRESHOLD
+        is_speech = (
+            probability >= SPEECH_THRESHOLD
+        )
 
         if not self.speaking:
+
             if not is_speech:
-                self.pre_speech_buffer.append(window)
-                return None
 
-            self.speaking = True
+                self.pre_speech_buffer.append(
+                    window
+                )
 
-            self.speech_duration_ms = WINDOW_DURATION_MS
-            self.silence_duration_ms = 0.0
+                return []
 
-            self.utterance_buffer.extend(
-                b"".join(self.pre_speech_buffer)
-            )
+            return self._start_utterance(window)
 
-            self.pre_speech_buffer.clear()
-            self.utterance_buffer.extend(window)
+        self.utterance_duration_ms += (
+            WINDOW_DURATION_MS
+        )
 
-            return VADEvent(type="speech_start")
-
-        self.utterance_buffer.extend(window)
+        events: list[VADEvent] = []
 
         if is_speech:
-            self.speech_duration_ms += WINDOW_DURATION_MS
+
+            self.speech_duration_ms += (
+                WINDOW_DURATION_MS
+            )
+
             self.silence_duration_ms = 0.0
+
+            audio = (
+                bytes(self.pending_silence)
+                + window
+            )
+
+            self.pending_silence.clear()
+
+            events.append(
+                VADEvent(
+                    type="speech_audio",
+                    audio=audio,
+                )
+            )
+
         else:
-            self.silence_duration_ms += WINDOW_DURATION_MS
+
+            self.silence_duration_ms += (
+                WINDOW_DURATION_MS
+            )
+
+            self.pending_silence.extend(
+                window
+            )
 
         if (
             self.silence_duration_ms
             >= MIN_SILENCE_DURATION_MS
+            or self.utterance_duration_ms
+            >= MAX_UTTERANCE_MS
         ):
-            return self._finish_utterance()
 
-        utterance_duration_ms = (
-            len(self.utterance_buffer)
+            events.extend(
+                self._finish_utterance()
+            )
+
+        return events
+
+    def _start_utterance(
+        self,
+        window: bytes,
+    ) -> list[VADEvent]:
+
+        self.speaking = True
+
+        self.speech_duration_ms = (
+            WINDOW_DURATION_MS
+        )
+
+        self.silence_duration_ms = 0.0
+
+        initial_audio = (
+            b"".join(self.pre_speech_buffer)
+            + window
+        )
+
+        self.utterance_duration_ms = (
+            len(initial_audio)
             / (SAMPLE_RATE * 2)
             * 1000
         )
 
-        if utterance_duration_ms >= MAX_UTTERANCE_MS:
-            return self._finish_utterance()
+        self.pre_speech_buffer.clear()
 
-        return None
+        self.pending_silence.clear()
 
-    def _finish_utterance(self) -> VADEvent:
-        utterance = bytes(self.utterance_buffer)
+        return [
+            VADEvent(
+                type="speech_start",
+                audio=initial_audio,
+            )
+        ]
 
-        # Remove excess trailing silence while retaining padding.
-        silence_windows = int(
-            self.silence_duration_ms / WINDOW_DURATION_MS
-        )
-
-        trim_windows = max(
-            0, silence_windows - PAD_WINDOWS
-        )
-
-        trim_bytes = trim_windows * WINDOW_BYTES
-
-        if trim_bytes > 0:
-            utterance = utterance[:-trim_bytes]
+    def _finish_utterance(
+        self,
+    ) -> list[VADEvent]:
 
         valid = (
             self.speech_duration_ms
             >= MIN_SPEECH_DURATION_MS
         )
 
-        self.speaking = False
-        self.speech_duration_ms = 0.0
-        self.silence_duration_ms = 0.0
-
-        self.utterance_buffer.clear()
-        self.pre_speech_buffer.clear()
-
-        if not valid:
-            return VADEvent(type="speech_discarded")
-
-        return VADEvent(
-            type="speech_end",
-            audio=utterance,
+        trailing_audio = bytes(
+            self.pending_silence[:PAD_BYTES]
         )
 
-    def reset(self):
+        self._reset_utterance()
+
+        if not valid:
+
+            return [
+                VADEvent(
+                    type="speech_discarded"
+                )
+            ]
+
+        events: list[VADEvent] = []
+
+        if trailing_audio:
+
+            events.append(
+                VADEvent(
+                    type="speech_audio",
+                    audio=trailing_audio,
+                )
+            )
+
+        events.append(
+            VADEvent(
+                type="speech_end"
+            )
+        )
+
+        return events
+
+    def _reset_utterance(self) -> None:
+
+        self.speaking = False
+
+        self.speech_duration_ms = 0.0
+
+        self.silence_duration_ms = 0.0
+
+        self.utterance_duration_ms = 0.0
+
+        self.pending_silence.clear()
+
+        self.pre_speech_buffer.clear()
+
+    def reset(self) -> None:
+
         self.state.reset()
 
         self.audio_buffer.clear()
-        self.pre_speech_buffer.clear()
-        self.utterance_buffer.clear()
 
-        self.speaking = False
-        self.speech_duration_ms = 0.0
-        self.silence_duration_ms = 0.0
+        self._reset_utterance()
