@@ -21,6 +21,18 @@ logging.getLogger("huggingface_hub").setLevel(
     logging.WARNING
 )
 
+logging.getLogger("streaming.session").setLevel(
+    logging.DEBUG
+)
+
+logging.getLogger("streaming.agreement").setLevel(
+    logging.DEBUG
+)
+
+logging.getLogger("streaming.deduplication").setLevel(
+    logging.DEBUG
+)
+
 
 import asyncio
 import sys
@@ -97,9 +109,7 @@ async def main():
 if __name__ == "__main__":
 
     try:
-
         asyncio.run(main())
 
     except KeyboardInterrupt:
-
         logger.info("\nSTT service stopped.")

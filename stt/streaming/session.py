@@ -1,5 +1,6 @@
 import asyncio
 import logging
+from .trimming import BufferTrimmingPolicy
 
 from config import (
     INPUT_SAMPLE_RATE,
@@ -50,8 +51,18 @@ class StreamingSession:
 
         self._inference_lock = asyncio.Lock()
 
+        self._last_inference_latency_ms = 0.0
+        self._last_inference_audio_duration = 0.0
+
         self._finalizing = False
         self._finalized = False
+
+        self.buffer = AudioBuffer()
+        self.state = TranscriptState()
+
+        self.agreement = LocalAgreement()
+        self.deduplicator = TranscriptDeduplicator()
+        self.trimming_policy = BufferTrimmingPolicy()
 
         logger.info(
             "Streaming session initialized: %s",
@@ -69,6 +80,15 @@ class StreamingSession:
     @property
     def full_text(self) -> str:
         return self.state.full_text
+
+    @property
+    def last_inference_latency_ms(self) -> float:
+        return self._last_inference_latency_ms
+
+
+    @property
+    def last_inference_audio_duration(self) -> float:
+        return self._last_inference_audio_duration
 
     @property
     def is_finalized(self) -> bool:
@@ -119,6 +139,37 @@ class StreamingSession:
 
         return new_samples >= self._interval_samples
 
+    def _log_words(
+        self,
+        label: str,
+        words: list[Word],
+    ) -> None:
+
+        if not logger.isEnabledFor(logging.DEBUG):
+            return
+
+        logger.debug(
+            "\n%s (%s words):",
+            label,
+            len(words),
+        )
+
+        for word in words:
+
+            probability = (
+                f"{word.probability:.4f}"
+                if word.probability is not None
+                else "N/A"
+            )
+
+            logger.debug(
+                "    %-20s start=%6.3f end=%6.3f probability=%s",
+                repr(word.text),
+                word.start,
+                word.end,
+                probability,
+            )
+
     def _apply_response(
         self,
         response: InferenceResponse,
@@ -128,9 +179,53 @@ class StreamingSession:
         snapshot = response.snapshot
         result = response.transcription
 
+        self._last_inference_latency_ms = (
+            result.inference_time_ms
+        )
+
+        self._last_inference_audio_duration = (
+            snapshot.duration
+        )
+
+        logger.debug(
+            "\n========== Inference diagnostics ==========\n"
+            "    session_id: %s\n"
+            "    final: %s\n"
+            "    snapshot_start: %.3f seconds\n"
+            "    snapshot_end: %.3f seconds\n"
+            "    snapshot_duration: %.3f seconds\n"
+            "    committed_end: %.3f seconds",
+            self.session_id,
+            final,
+            snapshot.offset,
+            snapshot.end_time,
+            snapshot.duration,
+            self.state.committed_end,
+        )
+
+        self._log_words(
+            "Previously committed words",
+            self.state.committed_words,
+        )
+
+        self._log_words(
+            "Previous uncommitted words",
+            self.state.uncommitted_words,
+        )
+
+        self._log_words(
+            "Raw Whisper hypothesis",
+            result.words,
+        )
+
         new_words = self.deduplicator.remove_committed(
             self.state,
             result.words,
+        )
+
+        self._log_words(
+            "Words after deduplication",
+            new_words,
         )
 
         if final:
@@ -149,32 +244,49 @@ class StreamingSession:
                 audio_end=snapshot.end_time,
             )
 
+        self._log_words(
+            "Newly committed words",
+            newly_committed,
+        )
+
+        self._log_words(
+            "Remaining uncommitted words",
+            self.state.uncommitted_words,
+        )
+
         self._last_inference_end_sample = (
             snapshot.end_sample
         )
+
+        previous_buffer_offset = self.buffer.offset
 
         removed_duration = self.buffer.trim_committed(
             self.state.committed_end,
         )
 
         logger.debug(
-            "Streaming inference completed:\n"
-            "    session_id: %s\n"
-            "    inference_latency: %.2f ms\n"
-            "    processed_audio_end: %.3f seconds\n"
-            "    newly_committed_words: %s\n"
-            "    total_committed_words: %s\n"
-            "    uncommitted_words: %s\n"
+            "\nBuffer trimming:\n"
+            "    committed_end: %.3f seconds\n"
+            "    previous_offset: %.3f seconds\n"
+            "    new_offset: %.3f seconds\n"
             "    trimmed_audio: %.3f seconds\n"
             "    remaining_audio: %.3f seconds",
-            self.session_id,
-            result.inference_time_ms,
-            snapshot.end_time,
-            len(newly_committed),
-            len(self.state.committed_words),
-            len(self.state.uncommitted_words),
+            self.state.committed_end,
+            previous_buffer_offset,
+            self.buffer.offset,
             removed_duration,
             self.buffer.duration,
+        )
+
+        logger.debug(
+            "\nTranscript state:\n"
+            "    committed: %s\n"
+            "    uncommitted: %s\n"
+            "    full_text: %s\n"
+            "==========================================\n",
+            self.committed_text,
+            self.uncommitted_text,
+            self.full_text,
         )
 
         return newly_committed

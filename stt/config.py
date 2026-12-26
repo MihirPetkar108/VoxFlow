@@ -37,3 +37,10 @@ DEDUP_MIN_OVERLAP_RATIO = 0.5
 
 # Inference worker pool
 INFERENCE_WORKER_COUNT = 1
+
+# Sentence-aware buffer trimming
+FALLBACK_TRIM_DURATION = 15.0
+SENTENCE_ENDINGS = (".", "?", "!")
+
+MAX_BUFFER_DURATION = 30.0
+AUDIO_OVERLAP_DURATION = 1.0
