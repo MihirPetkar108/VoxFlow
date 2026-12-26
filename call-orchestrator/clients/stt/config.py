@@ -1,0 +1,9 @@
+import os
+
+STT_HOST = os.getenv("STT_HOST", "127.0.0.1")
+STT_PORT = int(os.getenv("STT_PORT", "50052"))
+
+STT_ADDRESS = f"{STT_HOST}:{STT_PORT}"
+
+STT_CONNECTION_TIMEOUT = 5.0
+STT_CLOSE_TIMEOUT = 10.0
