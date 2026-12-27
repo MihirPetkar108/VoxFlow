@@ -8,6 +8,7 @@ from config import INFERENCE_WORKER_COUNT
 from .worker import InferenceWorker
 
 from .request import (
+    InferenceInput,
     InferenceRequest,
     InferenceResponse,
     InferencePriority,
@@ -127,6 +128,7 @@ class InferenceScheduler:
     async def transcribe(
         self,
         snapshot: AudioSnapshot,
+        initial_prompt: str | None = None
     ) -> TranscriptionResult:
 
         # Compatibility interface for existing tests.
@@ -134,15 +136,18 @@ class InferenceScheduler:
 
         response = await self.transcribe_latest(
             session_id=f"direct-{uuid4()}",
-            snapshot_provider=lambda: snapshot,
-        )
+            input_provider=lambda: InferenceInput(
+                snapshot=snapshot,
+                initial_prompt=initial_prompt,
+            ),
+    )
 
         return response.transcription
 
     async def transcribe_latest(
         self,
         session_id: str,
-        snapshot_provider: Callable[[], AudioSnapshot],
+        input_provider: Callable[[], InferenceInput],
         priority: InferencePriority = (
             InferencePriority.INCREMENTAL
         ),
@@ -159,8 +164,8 @@ class InferenceScheduler:
 
         if existing_request is not None:
 
-            existing_request.snapshot_provider = (
-                snapshot_provider
+            existing_request.input_provider = (
+                input_provider
             )
 
             existing_request.priority = min(
@@ -192,7 +197,7 @@ class InferenceScheduler:
 
         request = InferenceRequest(
             session_id=session_id,
-            snapshot_provider=snapshot_provider,
+            input_provider=input_provider,
             future=future,
             priority=priority,
         )
@@ -278,7 +283,8 @@ class InferenceScheduler:
 
         try:
 
-            snapshot = request.snapshot_provider()
+            inference_input = request.input_provider()
+            snapshot = inference_input.snapshot
 
             logger.debug(
                 "Processing inference request:\n"
@@ -295,7 +301,7 @@ class InferenceScheduler:
             )
 
             transcription = await worker.transcribe(
-                snapshot
+                inference_input
             )
 
             response = InferenceResponse(

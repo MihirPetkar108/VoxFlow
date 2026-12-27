@@ -10,7 +10,11 @@ from config import (
 
 from inference.scheduler import InferenceScheduler
 
+from context.builder import ContextBuilder
+from context.types import TranscriptionContext
+
 from inference.request import (
+    InferenceInput,
     InferenceResponse,
     InferencePriority,
 )
@@ -29,6 +33,7 @@ class StreamingSession:
         self,
         session_id: str,
         scheduler: InferenceScheduler,
+        context: TranscriptionContext | None = None,
     ):
         self.session_id = session_id
         self.scheduler = scheduler
@@ -38,6 +43,15 @@ class StreamingSession:
 
         self.agreement = LocalAgreement()
         self.deduplicator = TranscriptDeduplicator()
+        self.trimming_policy = BufferTrimmingPolicy()
+
+        self.context = (
+            context
+            if context is not None
+            else TranscriptionContext()
+        )
+
+        self.context_builder = ContextBuilder()
 
         self._last_inference_end_sample = 0
 
@@ -57,18 +71,11 @@ class StreamingSession:
         self._finalizing = False
         self._finalized = False
 
-        self.buffer = AudioBuffer()
-        self.state = TranscriptState()
-
-        self.agreement = LocalAgreement()
-        self.deduplicator = TranscriptDeduplicator()
-        self.trimming_policy = BufferTrimmingPolicy()
-
         logger.info(
             "Streaming session initialized: %s",
             self.session_id,
         )
-
+   
     @property
     def committed_text(self) -> str:
         return self.state.committed_text
@@ -260,8 +267,13 @@ class StreamingSession:
 
         previous_buffer_offset = self.buffer.offset
 
-        removed_duration = self.buffer.trim_committed(
-            self.state.committed_end,
+        removed_duration = (
+            self.trimming_policy.trim(
+                self.buffer,
+                self.state,
+            )
+            if not final
+            else 0.0
         )
 
         logger.debug(
@@ -291,6 +303,32 @@ class StreamingSession:
 
         return newly_committed
 
+    def _build_inference_input(self) -> InferenceInput:
+        snapshot = self.buffer.snapshot()
+
+        initial_prompt = self.context_builder.build(
+            context=self.context,
+            committed_words=self.state.committed_words,
+            audio_offset=snapshot.offset,
+        )
+
+        logger.debug(
+            "Inference input prepared:\n"
+            "    session_id: %s\n"
+            "    audio_offset: %.3f seconds\n"
+            "    audio_duration: %.3f seconds\n"
+            "    prompt_length: %s characters",
+            self.session_id,
+            snapshot.offset,
+            snapshot.duration,
+            len(initial_prompt),
+        )
+
+        return InferenceInput(
+            snapshot=snapshot,
+            initial_prompt=initial_prompt,
+        )
+
     async def transcribe(self) -> list[Word]:
 
         if not self.should_transcribe():
@@ -311,11 +349,12 @@ class StreamingSession:
 
             response = await self.scheduler.transcribe_latest(
                 session_id=self.session_id,
-                snapshot_provider=self.buffer.snapshot,
+                input_provider=self._build_inference_input,
                 priority=InferencePriority.INCREMENTAL,
             )
 
             return self._apply_response(response)
+
 
     async def finalize(self) -> str:
 
@@ -343,7 +382,7 @@ class StreamingSession:
 
                 response = await self.scheduler.transcribe_latest(
                     session_id=self.session_id,
-                    snapshot_provider=self.buffer.snapshot,
+                    input_provider=self._build_inference_input,
                     priority=InferencePriority.FINAL,
                 )
 

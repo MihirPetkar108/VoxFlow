@@ -1,3 +1,5 @@
+# Manages transcription sessions
+
 import asyncio
 import logging
 
@@ -10,6 +12,8 @@ import stt_pb2_grpc
 
 from inference.scheduler import InferenceScheduler
 from streaming.session import StreamingSession
+
+from context.types import TranscriptionContext
 
 from .response import build_transcript_response
 
@@ -37,7 +41,6 @@ class SpeechToTextService(
         stream_id = uuid4().hex
 
         call_sid: str | None = None
-
         utterance_id: str | None = None
 
         session: StreamingSession | None = None
@@ -45,6 +48,7 @@ class SpeechToTextService(
         inference_task: asyncio.Task | None = None
 
         last_sequence_number = 0
+        published_committed_count = 0
 
         response_queue: asyncio.Queue[
             stt_pb2.STTResponse | None
@@ -60,6 +64,8 @@ class SpeechToTextService(
             current_call_sid: str,
             current_utterance_id: str,
         ):
+
+            nonlocal published_committed_count
 
             while current_session.should_transcribe():
 
@@ -94,6 +100,10 @@ class SpeechToTextService(
 
                     await response_queue.put(
                         response
+                    )
+
+                    published_committed_count = len(
+                        current_session.state.committed_words
                     )
 
         async def wait_for_inference():
@@ -141,6 +151,7 @@ class SpeechToTextService(
             nonlocal utterance_id
             nonlocal session
             nonlocal last_sequence_number
+            nonlocal published_committed_count
 
             try:
 
@@ -174,6 +185,20 @@ class SpeechToTextService(
                             "Invalid PCM16 audio length",
                         )
 
+                    # Context is only accepted when
+                    # starting a new utterance.
+                    if (
+                        request.HasField("context")
+                        and request.event
+                        != stt_pb2.START_UTTERANCE
+                    ):
+
+                        await context.abort(
+                            grpc.StatusCode.INVALID_ARGUMENT,
+                            "Transcription context is only allowed "
+                            "in START_UTTERANCE",
+                        )
+
                     if request.event == (
                         stt_pb2.START_UTTERANCE
                     ):
@@ -197,6 +222,25 @@ class SpeechToTextService(
                         )
 
                         last_sequence_number = 1
+                        published_committed_count = 0
+
+                        # Convert protobuf context into
+                        # our internal immutable dataclass.
+                        transcription_context = (
+                            TranscriptionContext(
+                                business_name=(
+                                    request.context.business_name
+                                ),
+                                domain_description=(
+                                    request.context.domain_description
+                                ),
+                                vocabulary=tuple(
+                                    request.context.vocabulary
+                                ),
+                            )
+                            if request.HasField("context")
+                            else TranscriptionContext()
+                        )
 
                         session = StreamingSession(
                             session_id=(
@@ -205,6 +249,21 @@ class SpeechToTextService(
                                 f"{uuid4().hex}"
                             ),
                             scheduler=self.scheduler,
+                            context=transcription_context,
+                        )
+
+                        logger.debug(
+                            "Transcription context initialized:\n"
+                            "    call_sid: %s\n"
+                            "    utterance_id: %s\n"
+                            "    context_provided: %s\n"
+                            "    vocabulary_count: %s",
+                            call_sid,
+                            utterance_id,
+                            request.HasField("context"),
+                            len(
+                                transcription_context.vocabulary
+                            ),
                         )
 
                         if request.audio:
@@ -299,19 +358,19 @@ class SpeechToTextService(
 
                         current_session = session
 
-                        committed_count = len(
-                            current_session.state.committed_words
-                        )
-
                         final_text = (
                             await current_session.finalize()
                         )
 
                         await wait_for_inference()
 
+                        # Include only committed words that
+                        # have not already been published.
                         newly_committed = (
                             current_session.state
-                            .committed_words[committed_count:]
+                            .committed_words[
+                                published_committed_count:
+                            ]
                         )
 
                         response = build_transcript_response(
@@ -341,6 +400,7 @@ class SpeechToTextService(
                         session = None
                         utterance_id = None
                         last_sequence_number = 0
+                        published_committed_count = 0
 
                     elif request.event == (
                         stt_pb2.CANCEL_UTTERANCE
@@ -360,6 +420,7 @@ class SpeechToTextService(
                         session = None
                         utterance_id = None
                         last_sequence_number = 0
+                        published_committed_count = 0
 
                         await wait_for_inference()
 

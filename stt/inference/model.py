@@ -1,3 +1,5 @@
+# Performs speech recognition
+
 import logging
 
 import time
@@ -67,6 +69,7 @@ class WhisperModel:
         self,
         audio: bytes,
         buffer_offset: float = 0.0,
+        initial_prompt: str | None = None,
     ) -> TranscriptionResult:
 
         samples = preprocess_audio(audio)
@@ -81,7 +84,11 @@ class WhisperModel:
             language=LANGUAGE,
             temperature=0.0,
             condition_on_previous_text=False,
-            initial_prompt=INITIAL_PROMPT,
+            initial_prompt=(
+                INITIAL_PROMPT
+                if initial_prompt is None
+                else initial_prompt
+            ),
             word_timestamps=True,
             no_speech_threshold=0.6,
             logprob_threshold=-1.0,

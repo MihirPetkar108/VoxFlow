@@ -33,6 +33,12 @@ logging.getLogger("streaming.deduplication").setLevel(
     logging.DEBUG
 )
 
+logging.getLogger("services.stt_service").setLevel(
+
+    logging.DEBUG
+
+)
+
 
 import asyncio
 import sys

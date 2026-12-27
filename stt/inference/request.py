@@ -14,6 +14,12 @@ class InferencePriority(IntEnum):
 
 
 @dataclass(frozen=True, slots=True)
+class InferenceInput:
+    snapshot: AudioSnapshot
+    initial_prompt: str | None = None
+
+
+@dataclass(frozen=True, slots=True)
 class InferenceResponse:
     snapshot: AudioSnapshot
     transcription: TranscriptionResult
@@ -23,7 +29,7 @@ class InferenceResponse:
 class InferenceRequest:
     session_id: str
 
-    snapshot_provider: Callable[[], AudioSnapshot]
+    input_provider: Callable[[], InferenceInput]
 
     future: asyncio.Future[InferenceResponse]
 

@@ -4,12 +4,10 @@ import logging
 from concurrent.futures import ThreadPoolExecutor
 
 from .model import WhisperModel
-from streaming.buffer import AudioSnapshot
 from streaming.types import TranscriptionResult
-
+from .request import InferenceInput
 
 logger = logging.getLogger(__name__)
-
 
 class InferenceWorker:
     def __init__(
@@ -67,7 +65,7 @@ class InferenceWorker:
 
     async def transcribe(
         self,
-        snapshot: AudioSnapshot,
+        inference_input: InferenceInput,
     ) -> TranscriptionResult:
 
         async with self._lock:
@@ -79,11 +77,14 @@ class InferenceWorker:
 
             loop = asyncio.get_running_loop()
 
+            snapshot = inference_input.snapshot
+
             result = await loop.run_in_executor(
                 self._executor,
                 self._model.transcribe,
                 snapshot.audio,
                 snapshot.offset,
+                inference_input.initial_prompt
             )
 
             return result
