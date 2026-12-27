@@ -6,9 +6,9 @@ from unittest.mock import AsyncMock, patch
 from config import INPUT_SAMPLE_RATE
 
 from inference.scheduler import InferenceScheduler
-from inference.request import InferencePriority
+from inference.request import InferenceInput, InferencePriority
 
-from streaming.buffer import AudioBuffer, AudioSnapshot
+from streaming.buffer import AudioBuffer
 from streaming.types import TranscriptionResult
 
 
@@ -49,8 +49,10 @@ async def test_priority():
     release_inference = asyncio.Event()
 
     async def mock_transcribe(
-        snapshot: AudioSnapshot,
+        inference_input: InferenceInput,
     ) -> TranscriptionResult:
+
+        snapshot = inference_input.snapshot
 
         processing_order.append(
             snapshot.duration
@@ -97,7 +99,9 @@ async def test_priority():
             task1 = asyncio.create_task(
                 scheduler.transcribe_latest(
                     session_id="session-1",
-                    snapshot_provider=buffer1.snapshot,
+                    input_provider=lambda: InferenceInput(
+                        snapshot=buffer1.snapshot(),
+                    ),
                 )
             )
 
@@ -106,7 +110,9 @@ async def test_priority():
             task2 = asyncio.create_task(
                 scheduler.transcribe_latest(
                     session_id="session-2",
-                    snapshot_provider=buffer2.snapshot,
+                    input_provider=lambda: InferenceInput(
+                        snapshot=buffer2.snapshot(),
+                    ),
                 )
             )
 
@@ -115,7 +121,9 @@ async def test_priority():
             task3 = asyncio.create_task(
                 scheduler.transcribe_latest(
                     session_id="session-3",
-                    snapshot_provider=buffer3.snapshot,
+                    input_provider=lambda: InferenceInput(
+                        snapshot=buffer3.snapshot(),
+                    ),
                 )
             )
 
@@ -129,7 +137,9 @@ async def test_priority():
             final_task = asyncio.create_task(
                 scheduler.transcribe_latest(
                     session_id="session-3",
-                    snapshot_provider=buffer3.snapshot,
+                    input_provider=lambda: InferenceInput(
+                        snapshot=buffer3.snapshot(),
+                    ),
                     priority=InferencePriority.FINAL,
                 )
             )

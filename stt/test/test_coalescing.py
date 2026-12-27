@@ -6,6 +6,7 @@ from unittest.mock import AsyncMock, patch
 from config import INPUT_SAMPLE_RATE
 
 from inference.scheduler import InferenceScheduler
+from inference.request import InferenceInput
 
 from streaming.buffer import AudioBuffer, AudioSnapshot
 from streaming.types import TranscriptionResult
@@ -42,8 +43,10 @@ async def test_coalescing():
     release_inference = asyncio.Event()
 
     async def mock_transcribe(
-        snapshot: AudioSnapshot,
+        inference_input: InferenceInput,
     ) -> TranscriptionResult:
+
+        snapshot = inference_input.snapshot
 
         inference_calls.append(snapshot)
 
@@ -97,7 +100,9 @@ async def test_coalescing():
             task1 = asyncio.create_task(
                 scheduler.transcribe_latest(
                     session_id="session-1",
-                    snapshot_provider=buffer1.snapshot,
+                    input_provider=lambda: InferenceInput(
+                        snapshot=buffer1.snapshot(),
+                    ),
                 )
             )
 
@@ -108,7 +113,9 @@ async def test_coalescing():
             task2 = asyncio.create_task(
                 scheduler.transcribe_latest(
                     session_id="session-2",
-                    snapshot_provider=buffer2.snapshot,
+                    input_provider=lambda: InferenceInput(
+                        snapshot=buffer2.snapshot(),
+                    ),
                 )
             )
 
@@ -123,7 +130,9 @@ async def test_coalescing():
             task3 = asyncio.create_task(
                 scheduler.transcribe_latest(
                     session_id="session-2",
-                    snapshot_provider=buffer2.snapshot,
+                    input_provider=lambda: InferenceInput(
+                        snapshot=buffer2.snapshot(),
+                    ),
                 )
             )
 
@@ -138,7 +147,9 @@ async def test_coalescing():
             task4 = asyncio.create_task(
                 scheduler.transcribe_latest(
                     session_id="session-2",
-                    snapshot_provider=buffer2.snapshot,
+                    input_provider=lambda: InferenceInput(
+                        snapshot=buffer2.snapshot(),
+                    ),
                 )
             )
 
