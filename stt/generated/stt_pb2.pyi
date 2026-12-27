@@ -35,19 +35,31 @@ FINAL_TRANSCRIPT: TranscriptEventType
 UTTERANCE_CANCELLED: TranscriptEventType
 TRANSCRIPTION_ERROR: TranscriptEventType
 
+class TranscriptionContext(_message.Message):
+    __slots__ = ("business_name", "domain_description", "vocabulary")
+    BUSINESS_NAME_FIELD_NUMBER: _ClassVar[int]
+    DOMAIN_DESCRIPTION_FIELD_NUMBER: _ClassVar[int]
+    VOCABULARY_FIELD_NUMBER: _ClassVar[int]
+    business_name: str
+    domain_description: str
+    vocabulary: _containers.RepeatedScalarFieldContainer[str]
+    def __init__(self, business_name: _Optional[str] = ..., domain_description: _Optional[str] = ..., vocabulary: _Optional[_Iterable[str]] = ...) -> None: ...
+
 class STTRequest(_message.Message):
-    __slots__ = ("call_sid", "utterance_id", "event", "audio", "sequence_number")
+    __slots__ = ("call_sid", "utterance_id", "event", "audio", "sequence_number", "context")
     CALL_SID_FIELD_NUMBER: _ClassVar[int]
     UTTERANCE_ID_FIELD_NUMBER: _ClassVar[int]
     EVENT_FIELD_NUMBER: _ClassVar[int]
     AUDIO_FIELD_NUMBER: _ClassVar[int]
     SEQUENCE_NUMBER_FIELD_NUMBER: _ClassVar[int]
+    CONTEXT_FIELD_NUMBER: _ClassVar[int]
     call_sid: str
     utterance_id: str
     event: STTEventType
     audio: bytes
     sequence_number: int
-    def __init__(self, call_sid: _Optional[str] = ..., utterance_id: _Optional[str] = ..., event: _Optional[_Union[STTEventType, str]] = ..., audio: _Optional[bytes] = ..., sequence_number: _Optional[int] = ...) -> None: ...
+    context: TranscriptionContext
+    def __init__(self, call_sid: _Optional[str] = ..., utterance_id: _Optional[str] = ..., event: _Optional[_Union[STTEventType, str]] = ..., audio: _Optional[bytes] = ..., sequence_number: _Optional[int] = ..., context: _Optional[_Union[TranscriptionContext, _Mapping]] = ...) -> None: ...
 
 class TranscriptWord(_message.Message):
     __slots__ = ("text", "start", "end", "probability")

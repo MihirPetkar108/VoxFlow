@@ -26,6 +26,12 @@ enum TranscriptEventType {
   TRANSCRIPTION_ERROR = 5;
 }
 
+message TranscriptionContext {
+    string business_name = 1;
+    string domain_description = 2;
+    repeated string vocabulary = 3;
+}
+
 message STTRequest {
   string call_sid = 1;
   string utterance_id = 2;
@@ -35,6 +41,8 @@ message STTRequest {
   bytes audio = 4;
 
   uint64 sequence_number = 5;
+
+  TranscriptionContext context = 6;
 }
 
 message TranscriptWord {
