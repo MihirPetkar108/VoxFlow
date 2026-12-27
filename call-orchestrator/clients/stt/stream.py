@@ -1,29 +1,39 @@
+# Transports audio, context and events over gRPC
+
 import asyncio
 import logging
 
 from uuid import uuid4
 from collections.abc import AsyncIterator
 
+import grpc
+
 import stt_pb2
 import stt_pb2_grpc
 
 from .config import STT_CLOSE_TIMEOUT
+from .types import TranscriptionContext
 
 
 logger = logging.getLogger(__name__)
 
 
 class STTStream:
+
     def __init__(
         self,
         call_sid: str,
         stub: stt_pb2_grpc.SpeechToTextStub,
     ):
+
         self.call_sid = call_sid
 
         self._stub = stub
 
-        self._call = None
+        self._call: grpc.aio.StreamStreamCall[
+            stt_pb2.STTRequest,
+            stt_pb2.STTResponse,
+        ] | None = None
 
         self._utterance_id: str | None = None
 
@@ -35,14 +45,17 @@ class STTStream:
 
     @property
     def utterance_id(self) -> str | None:
+
         return self._utterance_id
 
     @property
     def has_active_utterance(self) -> bool:
+
         return self._utterance_id is not None
 
     @property
     def is_open(self) -> bool:
+
         return (
             self._call is not None
             and not self._closed
@@ -50,12 +63,15 @@ class STTStream:
         )
 
     async def open(self) -> None:
+
         if self._closed:
+
             raise RuntimeError(
                 "STT stream is closed"
             )
 
         if self._call is not None:
+
             raise RuntimeError(
                 "STT stream already opened"
             )
@@ -74,16 +90,35 @@ class STTStream:
         self,
         event: int,
         audio: bytes = b"",
+        context: TranscriptionContext | None = None,
     ) -> None:
 
-        if not self.is_open:
+        call = self._call
+
+        if (
+            call is None
+            or self._closed
+            or call.done()
+        ):
+
             raise RuntimeError(
                 "STT stream is not open"
             )
 
         if self._utterance_id is None:
+
             raise RuntimeError(
                 "No active utterance"
+            )
+
+        if (
+            context is not None
+            and event != stt_pb2.START_UTTERANCE
+        ):
+
+            raise ValueError(
+                "Transcription context is only allowed "
+                "in START_UTTERANCE"
             )
 
         next_sequence_number = (
@@ -98,7 +133,23 @@ class STTStream:
             sequence_number=next_sequence_number,
         )
 
-        await self._call.write(request)
+        if context is not None:
+
+            request.context.CopyFrom(
+                stt_pb2.TranscriptionContext(
+                    business_name=(
+                        context.business_name
+                    ),
+                    domain_description=(
+                        context.domain_description
+                    ),
+                    vocabulary=(
+                        context.vocabulary
+                    ),
+                )
+            )
+
+        await call.write(request)
 
         self._sequence_number = (
             next_sequence_number
@@ -107,16 +158,19 @@ class STTStream:
     async def start_utterance(
         self,
         audio: bytes = b"",
+        context: TranscriptionContext | None = None,
     ) -> str:
 
         async with self._write_lock:
 
             if self.has_active_utterance:
+
                 raise RuntimeError(
                     "An utterance is already active"
                 )
 
             if len(audio) % 2 != 0:
+
                 raise ValueError(
                     "Invalid PCM16 audio length"
                 )
@@ -126,14 +180,18 @@ class STTStream:
             self._sequence_number = 0
 
             try:
+
                 await self._send(
                     event=stt_pb2.START_UTTERANCE,
                     audio=audio,
+                    context=context,
                 )
 
             except BaseException:
+
                 self._utterance_id = None
                 self._sequence_number = 0
+
                 raise
 
             logger.info(
@@ -144,6 +202,20 @@ class STTStream:
                 self._utterance_id,
             )
 
+            logger.debug(
+                "STT transcription context sent:\n"
+                "    call_sid: %s\n"
+                "    utterance_id: %s\n"
+                "    context_provided: %s\n"
+                "    vocabulary_count: %s",
+                self.call_sid,
+                self._utterance_id,
+                context is not None,
+                len(context.vocabulary)
+                if context is not None
+                else 0,
+            )
+
             return self._utterance_id
 
     async def send_audio(
@@ -152,9 +224,11 @@ class STTStream:
     ) -> None:
 
         if not audio:
+
             return
 
         if len(audio) % 2 != 0:
+
             raise ValueError(
                 "Invalid PCM16 audio length"
             )
@@ -173,6 +247,7 @@ class STTStream:
             utterance_id = self._utterance_id
 
             if utterance_id is None:
+
                 raise RuntimeError(
                     "No active utterance"
                 )
@@ -201,6 +276,7 @@ class STTStream:
             utterance_id = self._utterance_id
 
             if utterance_id is None:
+
                 raise RuntimeError(
                     "No active utterance"
                 )
@@ -226,14 +302,18 @@ class STTStream:
         self,
     ) -> AsyncIterator[stt_pb2.STTResponse]:
 
-        if self._call is None:
+        call = self._call
+
+        if call is None:
+
             raise RuntimeError(
                 "STT stream has not been opened"
             )
 
-        async for response in self._call:
+        async for response in call:
 
             if response.call_sid != self.call_sid:
+
                 raise RuntimeError(
                     "STT response call identifier mismatch"
                 )
@@ -245,6 +325,7 @@ class STTStream:
         async with self._write_lock:
 
             if self._closed:
+
                 return
 
             self._closed = True
@@ -252,19 +333,25 @@ class STTStream:
             self._utterance_id = None
             self._sequence_number = 0
 
-            if self._call is None:
+            call = self._call
+
+            if call is None:
+
                 return
 
-            if not self._call.done():
+            if not call.done():
 
                 try:
+
                     await asyncio.wait_for(
-                        self._call.done_writing(),
+                        call.done_writing(),
                         timeout=STT_CLOSE_TIMEOUT,
                     )
 
                 except BaseException:
-                    self._call.cancel()
+
+                    call.cancel()
+
                     raise
 
             logger.info(
@@ -280,5 +367,8 @@ class STTStream:
         self._utterance_id = None
         self._sequence_number = 0
 
-        if self._call is not None:
-            self._call.cancel()
+        call = self._call
+
+        if call is not None:
+
+            call.cancel()

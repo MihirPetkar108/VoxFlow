@@ -1,3 +1,5 @@
+# Coordinates VAD events and transcription
+
 import asyncio
 import logging
 
