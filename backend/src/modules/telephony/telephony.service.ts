@@ -18,12 +18,17 @@ export async function initiateCallService(phoneNumber: string) {
 
   // The restricted trial API accepts Twilio's sample instruction URLs.
   // Enable inline instructions only after upgrading the account.
-  const instructions =
-    process.env.TWILIO_VOICE_MODE === "custom"
-      ? { twiml: twiml.toString() }
-      : {
-          url: "https://webhooks.twilio.com/v1/Voice/Template/voice_text_to_speech",
-        };
+  const isCustomMode = process.env.TWILIO_VOICE_MODE === "custom";
+  const instructions = isCustomMode
+    ? {
+        twiml: twiml.toString(),
+        statusCallback: `${process.env.PUBLIC_BASE_URL}/api/telephony/webhooks/status`,
+        statusCallbackMethod: "POST",
+        statusCallbackEvent: ["initiated", "ringing", "answered", "completed"],
+      }
+    : {
+        url: "https://webhooks.twilio.com/v1/Voice/Template/voice_text_to_speech",
+      };
 
   const call = await twilioClient.calls.create({
     to: phoneNumber,
@@ -31,7 +36,7 @@ export async function initiateCallService(phoneNumber: string) {
     ...instructions,
   });
 
-  logger.info("Call initiated:", {
+  logger.info("Call Status Update:", {
     callSid: call.sid,
     status: call.status,
   });
