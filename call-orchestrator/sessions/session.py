@@ -8,6 +8,8 @@ from dataclasses import dataclass, field
 from pipeline.vad.detector import VADDetector, VADEvent
 from pipeline.stt.handler import STTHandler
 
+from .config import CallConfig
+
 
 logger = logging.getLogger(__name__)
 
@@ -20,6 +22,10 @@ class CallSession:
 
     stt: STTHandler
 
+    config: CallConfig = field(
+        default_factory=CallConfig
+    )
+
     created_at: float = field(default_factory=time.time)
 
     frames_received: int = 0
@@ -31,7 +37,25 @@ class CallSession:
 
     async def start(self) -> None:
 
+        self.stt.transcription_context = (
+            self.config.transcription_context
+        )
+
         await self.stt.start()
+
+        logger.info(
+            "Call session initialized:\n"
+            "    call_sid: %s\n"
+            "    stream_sid: %s\n"
+            "    business_id: %s\n"
+            "    vocabulary_count: %s",
+            self.call_sid,
+            self.stream_sid,
+            self.config.business_id or "default",
+            len(self.config.transcription_context.vocabulary)
+            if self.config.transcription_context is not None
+            else 0,
+        )
 
     def process_audio(
         self,
@@ -85,12 +109,14 @@ class CallSession:
                 "Session closed:\n"
                 "    call_sid: %s\n"
                 "    stream_sid: %s\n"
+                "    business_id: %s\n"
                 "    frames_received: %s\n"
                 "    bytes_received: %s\n"
                 "    utterances_detected: %s\n"
                 "    duration: %.2f",
                 self.call_sid,
                 self.stream_sid,
+                self.config.business_id or "default",
                 self.frames_received,
                 self.bytes_received,
                 self.utterances_detected,

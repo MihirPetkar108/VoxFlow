@@ -7,8 +7,14 @@ import media_pb2
 import media_pb2_grpc
 
 from clients.stt.client import STTClient
+
 from pipeline.stt.handler import STTHandler
+
 from sessions.session import CallSession
+from sessions.resolver import (
+    CallConfigResolver,
+    DefaultCallConfigResolver,
+)
 
 
 logger = logging.getLogger(__name__)
@@ -21,9 +27,16 @@ class CallOrchestratorService(
     def __init__(
         self,
         stt_client: STTClient,
+        config_resolver: CallConfigResolver | None = None,
     ):
 
         self.stt_client = stt_client
+
+        self.config_resolver = (
+            config_resolver
+            if config_resolver is not None
+            else DefaultCallConfigResolver()
+        )
 
     async def StreamAudio(
         self,
@@ -55,6 +68,10 @@ class CallOrchestratorService(
                             "Missing session identifiers",
                         )
 
+                    config = await self.config_resolver.resolve(
+                        call_sid=frame.call_sid,
+                    )
+
                     stt_stream = self.stt_client.create_stream(
                         call_sid=frame.call_sid,
                     )
@@ -67,6 +84,7 @@ class CallOrchestratorService(
                         call_sid=frame.call_sid,
                         stream_sid=frame.stream_sid,
                         stt=stt_handler,
+                        config=config,
                     )
 
                     await session.start()
