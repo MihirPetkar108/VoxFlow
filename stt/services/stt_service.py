@@ -12,6 +12,7 @@ import stt_pb2_grpc
 
 from inference.scheduler import InferenceScheduler
 from streaming.session import StreamingSession
+from streaming.finalization import SpeechBoundary
 
 from context.types import TranscriptionContext
 
@@ -199,6 +200,17 @@ class SpeechToTextService(
                             "in START_UTTERANCE",
                         )
 
+                    if (
+                        request.HasField("speech_boundary")
+                        and request.event != stt_pb2.END_UTTERANCE
+                    ):
+
+                        await context.abort(
+                            grpc.StatusCode.INVALID_ARGUMENT,
+                            "Speech boundary is only allowed "
+                            "in END_UTTERANCE",
+                        )
+
                     if request.event == (
                         stt_pb2.START_UTTERANCE
                     ):
@@ -358,8 +370,25 @@ class SpeechToTextService(
 
                         current_session = session
 
+                        speech_boundary = (
+                            SpeechBoundary(
+                                last_speech_end_sample=(
+                                    request.speech_boundary
+                                    .last_speech_end_sample
+                                ),
+                                total_audio_samples=(
+                                    request.speech_boundary
+                                    .total_audio_samples
+                                ),
+                            )
+                            if request.HasField("speech_boundary")
+                            else None
+                        )
+
                         final_text = (
-                            await current_session.finalize()
+                            await current_session.finalize(
+                                speech_boundary=speech_boundary,
+                            )
                         )
 
                         await wait_for_inference()

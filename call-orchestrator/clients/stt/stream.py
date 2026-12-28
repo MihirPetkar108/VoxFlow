@@ -11,6 +11,8 @@ import grpc
 import stt_pb2
 import stt_pb2_grpc
 
+from pipeline.vad.types import SpeechBoundary
+
 from .config import STT_CLOSE_TIMEOUT
 from .types import TranscriptionContext
 
@@ -91,6 +93,7 @@ class STTStream:
         event: int,
         audio: bytes = b"",
         context: TranscriptionContext | None = None,
+        speech_boundary: SpeechBoundary | None = None,
     ) -> None:
 
         call = self._call
@@ -121,6 +124,16 @@ class STTStream:
                 "in START_UTTERANCE"
             )
 
+        if (
+            speech_boundary is not None
+            and event != stt_pb2.END_UTTERANCE
+        ):
+
+            raise ValueError(
+                "Speech boundary is only allowed "
+                "in END_UTTERANCE"
+            )
+
         next_sequence_number = (
             self._sequence_number + 1
         )
@@ -145,6 +158,19 @@ class STTStream:
                     ),
                     vocabulary=(
                         context.vocabulary
+                    ),
+                )
+            )
+
+        if speech_boundary is not None:
+
+            request.speech_boundary.CopyFrom(
+                stt_pb2.SpeechBoundary(
+                    last_speech_end_sample=(
+                        speech_boundary.last_speech_end_sample
+                    ),
+                    total_audio_samples=(
+                        speech_boundary.total_audio_samples
                     ),
                 )
             )
@@ -240,7 +266,10 @@ class STTStream:
                 audio=audio,
             )
 
-    async def end_utterance(self) -> str:
+    async def end_utterance(
+        self,
+        speech_boundary: SpeechBoundary | None = None,
+    ) -> str:
 
         async with self._write_lock:
 
@@ -254,6 +283,7 @@ class STTStream:
 
             await self._send(
                 event=stt_pb2.END_UTTERANCE,
+                speech_boundary=speech_boundary,
             )
 
             self._utterance_id = None
@@ -268,7 +298,7 @@ class STTStream:
             )
 
             return utterance_id
-
+    
     async def cancel_utterance(self) -> str:
 
         async with self._write_lock:

@@ -43,6 +43,8 @@ message STTRequest {
   uint64 sequence_number = 5;
 
   TranscriptionContext context = 6;
+
+  SpeechBoundary speech_boundary = 7;
 }
 
 message TranscriptWord {
@@ -70,4 +72,9 @@ message STTResponse {
   double audio_duration = 9;
 
   string error_message = 10;
+}
+
+message SpeechBoundary {
+  uint64 last_speech_end_sample = 1;
+  uint64 total_audio_samples = 2;
 }

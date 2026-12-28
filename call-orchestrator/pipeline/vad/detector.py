@@ -1,10 +1,10 @@
 import math
 
 from collections import deque
-from dataclasses import dataclass
-from typing import Literal
 
 import numpy as np
+
+from pipeline.vad.types import VADEvent, SpeechBoundary
 
 from .config import (
     SAMPLE_RATE,
@@ -30,20 +30,6 @@ PAD_WINDOWS = math.ceil(
 )
 
 PAD_BYTES = PAD_WINDOWS * WINDOW_BYTES
-
-
-@dataclass
-class VADEvent:
-
-    type: Literal[
-        "speech_start",
-        "speech_audio",
-        "speech_end",
-        "speech_discarded",
-    ]
-
-    audio: bytes | None = None
-
 
 class VADDetector:
 
@@ -153,6 +139,14 @@ class VADDetector:
 
             self.pending_silence.clear()
 
+            self.total_audio_samples += (
+                len(audio) // 2
+            )
+
+            self.last_speech_end_sample = (
+                self.total_audio_samples
+            )
+
             events.append(
                 VADEvent(
                     type="speech_audio",
@@ -201,9 +195,17 @@ class VADDetector:
             + window
         )
 
+        self.total_audio_samples = (
+            len(initial_audio) // 2
+        )
+
+        self.last_speech_end_sample = (
+            self.total_audio_samples
+        )
+
         self.utterance_duration_ms = (
-            len(initial_audio)
-            / (SAMPLE_RATE * 2)
+            self.total_audio_samples
+            / SAMPLE_RATE
             * 1000
         )
 
@@ -231,6 +233,16 @@ class VADDetector:
             self.pending_silence[:PAD_BYTES]
         )
 
+        speech_boundary = SpeechBoundary(
+            last_speech_end_sample=(
+                self.last_speech_end_sample
+            ),
+            total_audio_samples=(
+                self.total_audio_samples
+                + len(trailing_audio) // 2
+            ),
+        )
+
         self._reset_utterance()
 
         if not valid:
@@ -254,7 +266,8 @@ class VADDetector:
 
         events.append(
             VADEvent(
-                type="speech_end"
+                type="speech_end",
+                speech_boundary=speech_boundary,
             )
         )
 
@@ -273,6 +286,10 @@ class VADDetector:
         self.pending_silence.clear()
 
         self.pre_speech_buffer.clear()
+
+        self.total_audio_samples = 0
+
+        self.last_speech_end_sample = 0
 
     def reset(self) -> None:
 

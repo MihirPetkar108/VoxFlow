@@ -8,7 +8,7 @@ import stt_pb2
 from clients.stt.stream import STTStream
 from clients.stt.types import TranscriptionContext
 
-from pipeline.vad.detector import VADEvent
+from pipeline.vad.types import VADEvent
 
 
 logger = logging.getLogger(__name__)
@@ -82,7 +82,9 @@ class STTHandler:
 
         elif event.type == "speech_end":
 
-            await self.stream.end_utterance()
+            await self.stream.end_utterance(
+                speech_boundary=event.speech_boundary
+            )
 
         elif event.type == "speech_discarded":
 

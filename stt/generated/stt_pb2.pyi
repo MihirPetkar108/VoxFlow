@@ -46,20 +46,22 @@ class TranscriptionContext(_message.Message):
     def __init__(self, business_name: _Optional[str] = ..., domain_description: _Optional[str] = ..., vocabulary: _Optional[_Iterable[str]] = ...) -> None: ...
 
 class STTRequest(_message.Message):
-    __slots__ = ("call_sid", "utterance_id", "event", "audio", "sequence_number", "context")
+    __slots__ = ("call_sid", "utterance_id", "event", "audio", "sequence_number", "context", "speech_boundary")
     CALL_SID_FIELD_NUMBER: _ClassVar[int]
     UTTERANCE_ID_FIELD_NUMBER: _ClassVar[int]
     EVENT_FIELD_NUMBER: _ClassVar[int]
     AUDIO_FIELD_NUMBER: _ClassVar[int]
     SEQUENCE_NUMBER_FIELD_NUMBER: _ClassVar[int]
     CONTEXT_FIELD_NUMBER: _ClassVar[int]
+    SPEECH_BOUNDARY_FIELD_NUMBER: _ClassVar[int]
     call_sid: str
     utterance_id: str
     event: STTEventType
     audio: bytes
     sequence_number: int
     context: TranscriptionContext
-    def __init__(self, call_sid: _Optional[str] = ..., utterance_id: _Optional[str] = ..., event: _Optional[_Union[STTEventType, str]] = ..., audio: _Optional[bytes] = ..., sequence_number: _Optional[int] = ..., context: _Optional[_Union[TranscriptionContext, _Mapping]] = ...) -> None: ...
+    speech_boundary: SpeechBoundary
+    def __init__(self, call_sid: _Optional[str] = ..., utterance_id: _Optional[str] = ..., event: _Optional[_Union[STTEventType, str]] = ..., audio: _Optional[bytes] = ..., sequence_number: _Optional[int] = ..., context: _Optional[_Union[TranscriptionContext, _Mapping]] = ..., speech_boundary: _Optional[_Union[SpeechBoundary, _Mapping]] = ...) -> None: ...
 
 class TranscriptWord(_message.Message):
     __slots__ = ("text", "start", "end", "probability")
@@ -96,3 +98,11 @@ class STTResponse(_message.Message):
     audio_duration: float
     error_message: str
     def __init__(self, call_sid: _Optional[str] = ..., utterance_id: _Optional[str] = ..., event: _Optional[_Union[TranscriptEventType, str]] = ..., committed_text: _Optional[str] = ..., uncommitted_text: _Optional[str] = ..., full_text: _Optional[str] = ..., newly_committed_words: _Optional[_Iterable[_Union[TranscriptWord, _Mapping]]] = ..., inference_latency_ms: _Optional[float] = ..., audio_duration: _Optional[float] = ..., error_message: _Optional[str] = ...) -> None: ...
+
+class SpeechBoundary(_message.Message):
+    __slots__ = ("last_speech_end_sample", "total_audio_samples")
+    LAST_SPEECH_END_SAMPLE_FIELD_NUMBER: _ClassVar[int]
+    TOTAL_AUDIO_SAMPLES_FIELD_NUMBER: _ClassVar[int]
+    last_speech_end_sample: int
+    total_audio_samples: int
+    def __init__(self, last_speech_end_sample: _Optional[int] = ..., total_audio_samples: _Optional[int] = ...) -> None: ...

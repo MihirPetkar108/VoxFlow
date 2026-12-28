@@ -8,6 +8,11 @@ from config import (
     TRANSCRIPTION_INTERVAL,
 )
 
+from .finalization import (
+    FinalizationPolicy,
+    SpeechBoundary,
+)
+
 from inference.scheduler import InferenceScheduler
 
 from context.builder import ContextBuilder
@@ -44,6 +49,8 @@ class StreamingSession:
         self.agreement = LocalAgreement()
         self.deduplicator = TranscriptDeduplicator()
         self.trimming_policy = BufferTrimmingPolicy()
+
+        self.finalization_policy = FinalizationPolicy()
 
         self.context = (
             context
@@ -355,8 +362,10 @@ class StreamingSession:
 
             return self._apply_response(response)
 
-
-    async def finalize(self) -> str:
+    async def finalize(
+        self,
+        speech_boundary: SpeechBoundary | None = None,
+    ) -> str:
 
         if self._finalized:
             return self.full_text
@@ -373,17 +382,40 @@ class StreamingSession:
                 self.session_id,
             )
 
-            has_new_audio = (
-                self.buffer.end_sample
-                > self._last_inference_end_sample
+            decision = self.finalization_policy.evaluate(
+                buffer_end_sample=self.buffer.end_sample,
+                last_inference_end_sample=(
+                    self._last_inference_end_sample
+                ),
+                state=self.state,
+                speech_boundary=speech_boundary,
             )
 
-            if not self.buffer.is_empty and has_new_audio:
+            logger.info(
+                "Finalization decision:\n"
+                "    session_id: %s\n"
+                "    requires_inference: %s\n"
+                "    reason: %s\n"
+                "    buffer_end_sample: %s\n"
+                "    last_inference_end_sample: %s",
+                self.session_id,
+                decision.requires_inference,
+                decision.reason,
+                self.buffer.end_sample,
+                self._last_inference_end_sample,
+            )
 
-                response = await self.scheduler.transcribe_latest(
-                    session_id=self.session_id,
-                    input_provider=self._build_inference_input,
-                    priority=InferencePriority.FINAL,
+            if (
+                not self.buffer.is_empty
+                and decision.requires_inference
+            ):
+
+                response = (
+                    await self.scheduler.transcribe_latest(
+                        session_id=self.session_id,
+                        input_provider=self._build_inference_input,
+                        priority=InferencePriority.FINAL,
+                    )
                 )
 
                 self._apply_response(
