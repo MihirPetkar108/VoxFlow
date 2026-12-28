@@ -7,3 +7,7 @@ __pycache__/
 !.env.example
 .DS_Store
 *.log
+
+# Local STT benchmark recordings and results
+stt/benchmark/recordings/
+stt/benchmark/results/
