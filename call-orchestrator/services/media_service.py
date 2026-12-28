@@ -14,6 +14,7 @@ from sessions.session import CallSession
 from sessions.resolver import (
     CallConfigResolver,
     DefaultCallConfigResolver,
+    CallConfigNotFoundError,
 )
 
 
@@ -68,9 +69,24 @@ class CallOrchestratorService(
                             "Missing session identifiers",
                         )
 
-                    config = await self.config_resolver.resolve(
-                        call_sid=frame.call_sid,
-                    )
+                    try:
+
+                        config = await self.config_resolver.resolve(
+                            call_sid=frame.call_sid,
+                        )
+
+                    except CallConfigNotFoundError:
+
+                        logger.warning(
+                            "Call configuration not found:\n"
+                            "    call_sid: %s",
+                            frame.call_sid,
+                        )
+
+                        await context.abort(
+                            grpc.StatusCode.NOT_FOUND,
+                            "Call configuration not found",
+                        )
 
                     stt_stream = self.stt_client.create_stream(
                         call_sid=frame.call_sid,
