@@ -6,6 +6,8 @@ import logging
 import stt_pb2
 
 from clients.stt.stream import STTStream
+from clients.stt.types import TranscriptionContext
+
 from pipeline.vad.detector import VADEvent
 
 
@@ -14,9 +16,17 @@ logger = logging.getLogger(__name__)
 
 class STTHandler:
 
-    def __init__(self, stream: STTStream):
+    def __init__(
+        self,
+        stream: STTStream,
+        transcription_context: TranscriptionContext | None = None,
+    ):
 
         self.stream = stream
+
+        self.transcription_context = (
+            transcription_context
+        )
 
         self._receiver_task: asyncio.Task | None = None
 
@@ -59,6 +69,7 @@ class STTHandler:
 
             await self.stream.start_utterance(
                 audio=event.audio or b"",
+                context=self.transcription_context,
             )
 
         elif event.type == "speech_audio":
