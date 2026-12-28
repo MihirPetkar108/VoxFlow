@@ -6,6 +6,7 @@ import authRouter from "./modules/auth/auth.routes.ts";
 import telephonyRouter from "./modules/telephony/telephony.routes.ts";
 
 const app = express();
+app.set("trust proxy", 1);
 const PORT = process.env.PORT || 3000;
 
 app.use(cors());
